@@ -1,5 +1,10 @@
 'use strict';
-
+/*
+ * Codex gate v2: runs from the default branch (pull_request_target) so a PR
+ * cannot run its own code with statuses: write. Fork PRs are out of our flow
+ * (agents push in-repo branches); pull_request_review from forks stays
+ * read-only, so the issue_comment path recomputes on the next comment.
+ */
 const BOT = 'chatgpt-codex-connector[bot]';
 const BOT_ALT = 'chatgpt-codex-connector';
 

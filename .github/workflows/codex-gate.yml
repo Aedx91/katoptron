@@ -1,10 +1,10 @@
 name: codex-gate
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
   issue_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
   pull_request_review:
     types: [submitted]
 
@@ -24,8 +24,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
       - uses: actions/github-script@v7
         with:
           script: |
+            const fs = require('fs');
+            if (!fs.existsSync('./.github/scripts/codex-gate.cjs')) {
+              core.info('codex-gate: no gate script on default branch (bootstrap PR), exiting 0 without status');
+              return;
+            }
             const { run } = require('./.github/scripts/codex-gate.cjs');
             await run({ github, context, core });
