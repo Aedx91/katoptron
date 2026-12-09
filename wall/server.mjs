@@ -149,6 +149,7 @@ export function createWall({
     if (actCache.p) return actCache.p;
     if (actCache.v && now() - actCache.at < activityTtlMs) return actCache.v;
     actCache.p = (async () => {
+      if (!known.size) await getDevices();
       const mod = await loadActivity();
       if (!mod || typeof mod.getActivity !== 'function') {
         return { ...emptyActivity(now()), source: mod && mod.error ? 'error' : 'none', ...(mod && mod.error ? { error: mod.error } : {}) };

@@ -1,7 +1,7 @@
 // Katoptron Device Wall client. No dependencies.
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), panel = $('panel'), toastEl = $('toast');
-const MIN_TILE_W = 236, MIN_COMPACT_W = 110, GAP = 12, STRIP_H = 84, COMPACT_CHROME = 26;
+const GAP = 10, UNDER_H = 26, SIDE_W = 200, SIDE_GAP = 10, STRIP_W = 150;
 const POLL_MS = 3000;
 
 // ---- persisted UI state ----
@@ -16,7 +16,6 @@ const persist = () => store.save({ layout: ui.layout, panel: ui.panel, focus: ui
 let devices = [];
 let activity = { workers: [], devices: {} };
 const tiles = new Map(); // serial -> { el, parts, aspect, loop, frames: [], lastId, hasFrame }
-let chromeH = 150;
 
 // ---- helpers ----
 function el(tag, cls, text) {
@@ -46,35 +45,56 @@ const waitVisible = () => new Promise((r) => {
 });
 
 // ---- tile construction ----
+const ICONS = {
+  scrcpy: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="8.5" rx="1.2"/><path d="M5.5 14h5M8 11.5V14"/></svg>',
+  shot: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.2h2.6l1-1.7h4.8l1 1.7H14v7.3H2z"/><circle cx="8" cy="8.7" r="2.2"/></svg>',
+  focus: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg>',
+};
+function iconButton(kind, label) {
+  const b = el('button', 'btn'); b.type = 'button';
+  b.setAttribute('aria-label', label); b.title = label;
+  const i = el('span', 'ico'); i.innerHTML = ICONS[kind]; // static markup defined above
+  b.append(i, el('span', 'lbl', label));
+  return b;
+}
+
 function makeTile(serial) {
   const root = el('article', 'tile');
   root.dataset.serial = serial;
-  const head = el('div', 'tile-head');
-  const dot = el('span', 'dot');
-  const name = el('h3');
-  const state = el('span', 'state');
-  const fps = el('span', 'fps', '');
-  head.append(dot, name, state, fps);
+  const cell = el('div', 'cell');
   const screen = el('div', 'screen');
   const img = el('img'); img.alt = ''; img.hidden = true;
   const ph = el('div', 'ph', 'Waiting for first frame');
   const tag = el('span', 'tag'); tag.hidden = true;
-  screen.append(img, ph, tag);
-  const facts = el('div', 'facts');
-  const fModel = el('div'), fScreen = el('div'), fFg = el('div'), fBat = fScreen;
-  facts.append(fModel, fScreen, fFg);
-  const chips = el('ul', 'chips');
-  const errs = el('p', 'errs');
+  const badges = el('div', 'badges');
   const actions = el('div', 'actions');
-  const bScrcpy = el('button', 'btn', 'Open scrcpy'); bScrcpy.type = 'button';
-  const bShot = el('button', 'btn', 'Screenshot'); bShot.type = 'button';
-  const bFocus = el('button', 'btn', 'Focus'); bFocus.type = 'button';
+  const bScrcpy = iconButton('scrcpy', 'Open scrcpy');
+  const bShot = iconButton('shot', 'Screenshot');
+  const bFocus = iconButton('focus', 'Focus');
   actions.append(bScrcpy, bShot, bFocus);
-  root.append(head, screen, facts, chips, errs, actions);
+  screen.append(img, ph, tag, badges, actions);
+
+  const info = el('div', 'info');
+  const line = el('div', 'line');
+  const dot = el('span', 'dot');
+  const name = el('h3');
+  const state = el('span', 'state');
+  const meta = el('span', 'meta');
+  const fps = el('span', 'fps', '');
+  line.append(dot, name, state, meta, fps);
+  const detail = el('div', 'detail');
+  const fModel = el('div'), fScreen = el('div'), fFg = el('div');
+  const chips = el('ul', 'chips');
+  const errs = el('div', 'errs');
+  const side = el('div', 'side-actions');
+  detail.append(fModel, fScreen, fFg, chips, errs, side);
+  info.append(line, detail);
+  cell.append(screen, info);
+  root.append(cell);
   stage.append(root);
 
-  const t = { serial, el: root, aspect: 0.5, frames: [], lastId: 0, hasFrame: false, alive: true,
-    p: { dot, name, state, fps, screen, img, ph, tag, fModel, fScreen, fBat, fFg, chips, errs, bScrcpy, bShot, bFocus } };
+  const t = { serial, el: root, aspect: 0.5, frames: [], lastId: 0, hasFrame: false, alive: true, mode: 'under', d: null,
+    p: { info, dot, name, state, meta, fps, screen, img, ph, tag, badges, actions, side, fModel, fScreen, fFg, chips, errs, bScrcpy, bShot, bFocus } };
   bScrcpy.addEventListener('click', () => act(t, 'scrcpy', bScrcpy, { control: $('control').checked }));
   bShot.addEventListener('click', () => act(t, 'screenshot', bShot));
   bFocus.addEventListener('click', () => { ui.focus = serial; ui.layout = 'focus'; persist(); syncToolbar(); layout(); });
@@ -139,20 +159,24 @@ async function frameLoop(t) {
 function renderDevice(t, d) {
   const p = t.p;
   const online = d.online;
+  t.d = d;
   t.el.dataset.state = d.state;
   t.el.classList.toggle('dim', !online);
   p.name.textContent = d.label;
   p.name.title = `${d.label} (${d.serial})`;
   p.state.textContent = online ? '' : (d.state === 'unauthorized' ? 'Unauthorized' : d.state === 'offline' ? 'Offline' : d.state);
   if (d.screen && !t.hasFrame) t.aspect = d.screen.width / d.screen.height;
+  const bat = d.battery ? `${d.battery.level}%${d.battery.charging ? '+' : ''}` : '';
+  const pkg = d.foreground ? d.foreground.package.split('.').slice(-1)[0] : '';
+  p.meta.textContent = [bat, pkg].filter(Boolean).join('  ');
+  p.meta.title = d.foreground ? `${d.foreground.package}/${d.foreground.activity}` : '';
   const model = [d.manufacturer, d.model].filter(Boolean).join(' ') || 'Unknown model';
   p.fModel.replaceChildren(); p.fModel.append(model, ' ', el('b', '', d.serial));
   p.fScreen.textContent = [`Android ${d.android || '?'}`, d.screen ? `${d.screen.width}x${d.screen.height}` : null,
     d.battery ? `Battery ${d.battery.level}%${d.battery.charging ? ' charging' : ''}` : 'Battery unknown'].filter(Boolean).join('  |  ');
-  p.fFg.textContent = shortPkg(d.foreground) ? `Foreground ${shortPkg(d.foreground)}` : 'Foreground unknown';
-  p.fFg.title = d.foreground ? `${d.foreground.package}/${d.foreground.activity}` : '';
+  p.fFg.textContent = d.foreground ? `Foreground ${d.foreground.package}` : 'Foreground unknown';
   p.tag.hidden = online;
-  p.tag.textContent = online ? '' : (d.state === 'unauthorized' ? 'Unauthorized: accept the prompt on the device' : 'Offline: showing last frame');
+  p.tag.textContent = online ? '' : (d.state === 'unauthorized' ? 'Unauthorized: accept the prompt on the device' : 'Offline: last frame');
   p.ph.textContent = online ? 'Waiting for first frame' : 'No frame captured yet';
   p.bScrcpy.disabled = p.bShot.disabled = !online;
 }
@@ -160,18 +184,33 @@ function renderDevice(t, d) {
 function renderActivityOnTile(t) {
   const a = (activity.devices || {})[t.serial] || { orders: [], logErrors: [] };
   const orders = a.orders || [];
-  t.p.chips.replaceChildren();
-  orders.slice(0, 2).forEach((o) => {
-    const c = el('li', 'chip' + (/work|run|active|claim/i.test(o.state) ? ' run' : ''), `${o.worker || 'order'}: ${o.summary || o.id}`);
+  const errs = a.logErrors || [];
+  const chipFor = (o) => {
+    const c = el('li', 'chip' + (/work|run|active|claim|deliver/i.test(o.state) ? ' run' : ''), `${o.worker || 'order'}: ${o.summary || o.id}`);
     c.title = `${o.id} | ${o.state} | ${o.summary || ''}`;
-    t.p.chips.append(c);
-  });
-  if (orders.length > 2) t.p.chips.append(el('li', 'chip', `+${orders.length - 2}`));
+    return c;
+  };
+  t.p.chips.replaceChildren(...orders.slice(0, 3).map(chipFor));
+  if (orders.length > 3) t.p.chips.append(el('li', 'chip', `+${orders.length - 3} more`));
   t.p.chips.hidden = !orders.length;
-  const errs = (a.logErrors || []).slice(-1)[0];
-  t.p.errs.textContent = errs ? `${errs.tag || errs.level || 'E'}: ${errs.msg}` : '';
-  t.p.errs.title = (a.logErrors || []).slice(-5).map((e) => `${e.ts || ''} ${e.tag || ''} ${e.msg}`).join('\n');
-  t.p.errs.hidden = !errs;
+  // compact overlay badges (used when the info sits under the screen)
+  t.p.badges.replaceChildren();
+  if (errs.length) {
+    const e = el('span', 'badge bad', `${errs.length} err`);
+    e.title = errs.slice(-5).map((x) => `${x.tag || ''} ${x.msg}`).join('\n');
+    t.p.badges.append(e);
+  }
+  if (orders.length) {
+    const o = el('span', 'badge run', orders.length === 1 ? `${orders[0].worker || 'order'}` : `${orders.length} orders`);
+    o.title = orders.map((x) => `${x.worker}: ${x.summary}`).join('\n');
+    t.p.badges.append(o);
+  }
+  t.p.errs.replaceChildren();
+  if (errs.length) {
+    t.p.errs.append(el('div', 'errcount', `${errs.length} log error${errs.length > 1 ? 's' : ''}`));
+    errs.slice(-2).forEach((x) => { const r = el('div', 'errline', `${x.tag || x.level || 'E'}: ${x.msg}`); r.title = `${x.ts || ''} ${x.msg}`; t.p.errs.append(r); });
+  }
+  t.p.errs.hidden = !errs.length;
 }
 
 function renderWorkers() {
@@ -197,47 +236,40 @@ function renderWorkers() {
 }
 
 // ---- layout engine ----
-function fitRows(list, availW, availH, maxCols, chrome) {
-  const ok = (h) => {
-    let rows = 1, used = 0, count = 0;
-    for (const t of list) {
-      const w = Math.max(h * t.aspect, MIN_TILE_W);
-      if (w > availW) return false;
-      if (count > 0 && (used + GAP + w > availW || count >= maxCols)) { rows++; used = 0; count = 0; }
-      used += (count ? GAP : 0) + w; count++;
-    }
-    return rows * (h + chrome) + (rows - 1) * GAP <= availH;
-  };
-  let lo = 60, hi = Math.max(60, availH - chrome);
-  if (!ok(lo)) return lo;
-  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ok(mid)) lo = mid; else hi = mid; }
-  return lo;
+// Every tile lives in a cell. The screen is the largest aspect-correct rectangle that fits the cell, either
+// with the info line under it ("under") or with an info column beside it ("side"), whichever gives more screen.
+function fit(t, cw, ch, mode) {
+  const aw = mode === 'side' ? cw - SIDE_W - SIDE_GAP : cw;
+  const ah = mode === 'side' ? ch : ch - UNDER_H;
+  if (aw < 40 || ah < 40) return { w: 0, h: 0 };
+  const w = Math.min(aw, ah * t.aspect);
+  return { w, h: w / t.aspect };
 }
-
-function place(list, h, availW, maxCols, chrome, top, centerBlock = true) {
-  const rows = [];
-  let cur = [], used = 0;
-  for (const t of list) {
-    const w = Math.max(h * t.aspect, MIN_TILE_W);
-    if (cur.length && (used + GAP + w > availW || cur.length >= maxCols)) { rows.push(cur); cur = []; used = 0; }
-    cur.push({ t, w }); used += (cur.length > 1 ? GAP : 0) + w;
-  }
-  if (cur.length) rows.push(cur);
-  let y = top, maxY = top;
-  for (const r of rows) {
-    const rowW = r.reduce((s, c) => s + c.w, 0) + GAP * (r.length - 1);
-    let x = centerBlock ? Math.max(0, (availW - rowW) / 2) : 0;
-    for (const c of r) { setTile(c.t, x, y, c.w, h); x += c.w + GAP; }
-    y += h + chrome + GAP; maxY = y - GAP;
-  }
-  return maxY;
+function bestMode(t, cw, ch, compact) {
+  if (compact) return 'under';
+  const u = fit(t, cw, ch, 'under'), s = fit(t, cw, ch, 'side');
+  return s.w * s.h > u.w * u.h * 1.0 ? 'side' : 'under';
 }
-
-function setTile(t, x, y, w, h) {
+function applyCell(t, x, y, cw, ch, compact = false) {
+  const mode = bestMode(t, cw, ch, compact);
+  const f = fit(t, cw, ch, mode);
+  t.mode = mode;
+  t.el.dataset.mode = mode;
+  t.el.classList.toggle('compact', compact);
   const s = t.el.style;
-  s.left = `${Math.round(x)}px`; s.top = `${Math.round(y)}px`; s.width = `${Math.round(w)}px`;
-  t.p.screen.style.height = `${Math.round(h)}px`;
-  t.p.screen.style.width = `${Math.round(Math.min(h * t.aspect, w))}px`;
+  s.left = `${Math.round(x)}px`; s.top = `${Math.round(y)}px`; s.width = `${Math.round(cw)}px`; s.height = `${Math.round(ch)}px`;
+  t.p.screen.style.width = `${Math.round(f.w)}px`; t.p.screen.style.height = `${Math.round(f.h)}px`;
+  if (mode === 'side') t.p.side.append(t.p.actions); else t.p.screen.append(t.p.actions);
+  t.p.info.style.width = mode === 'side' ? `${SIDE_W}px` : `${Math.round(Math.max(f.w, Math.min(cw, 220)))}px`;
+  return f.w * f.h;
+}
+
+function gridPlan(list, availW, availH, cols) {
+  const rows = Math.ceil(list.length / cols);
+  const cw = (availW - (cols - 1) * GAP) / cols, ch = (availH - (rows - 1) * GAP) / rows;
+  let score = 0;
+  for (const t of list) { const m = bestMode(t, cw, ch, false); const f = fit(t, cw, ch, m); score += f.w * f.h; }
+  return { cols, rows, cw, ch, score };
 }
 
 function layout() {
@@ -247,61 +279,48 @@ function layout() {
   const availH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const narrow = window.innerWidth < 760;
   stage.classList.toggle('scroll', narrow);
-  list.forEach((t) => t.el.classList.remove('compact'));
   if (!list.length) return;
-  const measured = list.map((t) => t.el.offsetHeight - t.p.screen.offsetHeight).filter((n) => n > 0);
-  if (measured.length) chromeH = Math.max(...measured);
 
   if (narrow) {
     list.forEach((t) => {
-      const w = Math.min(availW, 360);
-      const h = Math.min(w / t.aspect, window.innerHeight * 0.7);
-      const s = t.el.style; s.left = s.top = ''; s.width = `${Math.max(w, Math.min(availW, MIN_TILE_W))}px`;
-      t.p.screen.style.height = `${Math.round(h)}px`; t.p.screen.style.width = `${Math.round(Math.min(h * t.aspect, w))}px`;
+      const ch = Math.min(window.innerHeight * 0.75, availW / t.aspect + UNDER_H);
+      applyCell(t, 0, 0, availW, ch, false);
+      t.el.style.left = t.el.style.top = '';
     });
     return;
   }
-  let bottom;
+  const placeGrid = (items, p, x0 = 0, y0 = 0, w = availW) => {
+    items.forEach((t, i) => {
+      const r = Math.floor(i / p.cols), c = i % p.cols;
+      const inRow = Math.min(p.cols, items.length - r * p.cols);
+      const rowW = inRow * p.cw + (inRow - 1) * GAP;
+      applyCell(t, x0 + (w - rowW) / 2 + c * (p.cw + GAP), y0 + r * (p.ch + GAP), p.cw, p.ch);
+    });
+  };
   if (ui.layout === 'focus' && list.length > 1) {
     const main = list.find((t) => t.serial === ui.focus) || list[0];
     ui.focus = main.serial;
     const strip = list.filter((t) => t !== main);
-    strip.forEach((t) => t.el.classList.add('compact'));
     if (availW / availH > 1.1) {
-      // wide: main on the left, thumbnails stacked in a column on the right
-      const n = strip.length;
-      const hs = Math.max(60, Math.min(240, (availH - (n - 1) * GAP) / n - COMPACT_CHROME));
-      const colW = Math.max(...strip.map((t) => Math.max(hs * t.aspect, MIN_COMPACT_W)));
-      const mainAreaW = availW - colW - GAP * 2;
-      const h = Math.max(120, Math.min(availH - chromeH, mainAreaW / main.aspect));
-      const w = Math.max(h * main.aspect, MIN_TILE_W);
-      setTile(main, Math.max(0, (mainAreaW - w) / 2), 0, w, h);
-      let y = 0;
-      strip.forEach((t) => { setTile(t, availW - colW, y, colW, hs); y += hs + COMPACT_CHROME + GAP; });
-      bottom = Math.max(y - GAP, h + chromeH);
+      const colW = STRIP_W, n = strip.length;
+      const ch = (availH - (n - 1) * GAP) / n;
+      applyCell(main, 0, 0, availW - colW - GAP, availH);
+      strip.forEach((t, i) => applyCell(t, availW - colW, i * (ch + GAP), colW, ch, true));
     } else {
-      const stripBlock = STRIP_H + COMPACT_CHROME + GAP;
-      const h = Math.max(120, Math.min(availH - stripBlock - chromeH, availW / main.aspect));
-      const w = Math.max(h * main.aspect, MIN_TILE_W);
-      setTile(main, Math.max(0, (availW - w) / 2), 0, w, h);
-      bottom = place(strip, STRIP_H, availW, 99, COMPACT_CHROME, h + chromeH + GAP);
+      const sh = 150, n = strip.length, cw = (availW - (n - 1) * GAP) / n;
+      applyCell(main, 0, 0, availW, availH - sh - GAP);
+      strip.forEach((t, i) => applyCell(t, i * (cw + GAP), availH - sh, cw, sh, true));
     }
+  } else if (ui.layout === '2x2') {
+    placeGrid(list, gridPlan(list, availW, availH, Math.min(2, list.length)));
+  } else if (ui.layout === 'row') {
+    placeGrid(list, gridPlan(list, availW, availH, list.length));
   } else {
-    const maxCols = ui.layout === '2x2' ? 2 : ui.layout === 'row' ? 99 : 99;
-    let h;
-    if (ui.layout === 'row') {
-      // one row: widest h whose tiles all fit on one line
-      let lo = 60, hi = Math.max(60, availH - chromeH);
-      const fits = (hh) => list.reduce((s, t) => s + Math.max(hh * t.aspect, MIN_TILE_W), 0) + GAP * (list.length - 1) <= availW;
-      if (fits(hi)) lo = hi; else while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
-      h = lo;
-      bottom = place(list, h, availW, 99, chromeH, 0);
-    } else {
-      h = fitRows(list, availW, availH, maxCols, chromeH);
-      bottom = place(list, h, availW, maxCols, chromeH, 0);
-    }
+    let best = null;
+    for (let c = 1; c <= list.length; c++) { const p = gridPlan(list, availW, availH, c); if (!best || p.score > best.score) best = p; }
+    placeGrid(list, best);
   }
-  stage.style.overflow = bottom > availH + 2 ? 'auto' : 'hidden';
+  stage.style.overflow = 'hidden';
 }
 
 // ---- toolbar ----

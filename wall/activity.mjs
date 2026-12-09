@@ -18,7 +18,7 @@ const ALIASES = {
   RFCW71FYNNB: [/\bA34\b/i],
   RF8NA15H1SE: [/\bS20\b/i],
   'emulator-5554': [/Flip7FE_Main/i, /\bmain emulator\b/i],
-  'emulator-5556': [/Flip7FE_Cover/i, /\bcover\b/i],
+  'emulator-5556': [/Flip7FE_Cover/i, /\bcover emulator\b/i, /\bcover screen\b/i],
 };
 
 export function defaultAdb(args, { timeout = ADB_TIMEOUT_MS } = {}) {
@@ -110,21 +110,27 @@ async function compute({ coopDbPath, serials, adb, now }) {
   const { sessions, orders } = readDb(coopDbPath, nowMs);
 
   const labels = new Map();
-  const workers = [];
+  const newestByLabel = new Map();
   for (const s of sessions) {
     const label = workerLabel(s.assignment, s.provider);
     labels.set(s.id, label);
     if (!LIVE_LIFECYCLES.has(s.lifecycle)) continue;
-    const updated = toMs(s.updated_at);
-    if (nowMs - updated > WORKER_WINDOW_MS) continue;
+    if (nowMs - toMs(s.updated_at) > WORKER_WINDOW_MS) continue;
+    const prev = newestByLabel.get(label);
+    if (!prev || toMs(s.updated_at) > toMs(prev.updated_at)) newestByLabel.set(label, s);
+  }
+  const workers = [];
+  for (const [label, s] of newestByLabel) {
     const order = orders.find((o) => o.recipient === s.id); // newest first
+    // a session with no order in the last 12 h is a leftover, not a worker
+    if (!order || nowMs - Math.max(toMs(order.updated_at), toMs(order.created_at)) > WORKER_WINDOW_MS) continue;
     workers.push({
       session: s.id,
       provider: s.provider,
       label,
-      state: order ? order.state : 'idle',
-      orderId: order ? order.id : null,
-      orderSummary: order ? summarize(order.request) : '',
+      state: order.state,
+      orderId: order.id,
+      orderSummary: summarize(order.request),
       updatedAt: s.updated_at,
     });
   }

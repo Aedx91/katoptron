@@ -124,3 +124,30 @@ test('2 s cache: second call does not re-run adb', async () => {
   assert.equal(calls.length, 1);
   assert.equal(a, b);
 });
+
+test('workers: newest session per label wins; sessions without a recent order are dropped', async () => {
+  const db = new DatabaseSync(fx.path);
+  db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?)').run('w6', 'gemini', 'Worker X1: older run', 'bound', '2026-12-09T18:00:00Z');
+  db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?)').run('w7', 'gemini', 'Worker X8: no orders', 'bound', '2026-12-09T19:29:00Z');
+  db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?)').run('w8', 'gemini', 'Worker X9: old order only', 'bound', '2026-12-09T19:29:00Z');
+  db.prepare('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?)').run('o7', 8, 'lead', 'w6', 'delegation', 'older X1 job', null, 'working', '2026-12-09T18:00:00Z', '2026-12-09T18:01:00Z');
+  db.prepare('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?)').run('o8', 9, 'lead', 'w8', 'delegation', 'ancient job', null, 'answered', '2026-12-08T01:00:00Z', '2026-12-08T01:10:00Z');
+  db.close();
+  const r = await getActivity({ coopDbPath: fx.path, serials: [], adb: fakeAdb(), now: NOW });
+  assert.deepEqual(r.workers.map((w) => w.session).sort(), ['w1', 'w2']);
+  assert.equal(r.workers.filter((w) => w.label === 'Worker X1').length, 1);
+});
+
+test('aliases: bare word "cover" no longer matches; explicit cover/main phrases do', () => {
+  const cover = 'emulator-5556';
+  assert.ok(!orderMentionsSerial('Fix the cover pane layout and cover the edge cases', cover));
+  assert.ok(!orderMentionsSerial('discover the problem', cover));
+  assert.ok(orderMentionsSerial('boot Flip7FE_Cover', cover));
+  assert.ok(orderMentionsSerial('test on the cover emulator', cover));
+  assert.ok(orderMentionsSerial('check the Cover screen', cover));
+  assert.ok(orderMentionsSerial('use emulator-5556', cover));
+  const main = 'emulator-5554';
+  assert.ok(!orderMentionsSerial('main emulation work, the emulator is main', main));
+  assert.ok(orderMentionsSerial('use the main emulator', main));
+  assert.ok(orderMentionsSerial('Flip7FE_Main', main));
+});
