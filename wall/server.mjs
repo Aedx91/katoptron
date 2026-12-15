@@ -9,6 +9,9 @@ import {
   createRunner, listDevices, deviceInfo, frame as adbFrame, pngSize,
   labelFor, loadLabelOverrides, buildScrcpyArgs,
 } from './adb.mjs';
+import {
+  listRuns, readRun, resolveRunPng, isSafeFlowName,
+} from './runs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(HERE, 'public');
@@ -27,6 +30,7 @@ export function createWall({
   spawn = nodeSpawn,
   now = () => Date.now(),
   rootDir = path.resolve(HERE, '..'),
+  runsDir = process.env.KATOPTRON_RUNS ? path.resolve(process.env.KATOPTRON_RUNS) : null,
   labelsFile = path.join(HERE, 'devices.json'),
   activityModule = path.join(HERE, 'activity.mjs'),
   minFrameMs = 700,
@@ -40,6 +44,8 @@ export function createWall({
   const frames = new Map();
   let listCache = { at: 0, p: null };
   let actCache = { at: 0, p: null };
+  let activeRun = null;
+  const effectiveRunsDir = () => runsDir || path.join(rootDir, 'snaps', 'runs');
 
   const overrides = () => loadLabelOverrides(labelsFile);
 
@@ -192,6 +198,45 @@ export function createWall({
     return { ok: true, path: file, bytes: buf.length, label };
   }
 
+  function getRuns() {
+    return {
+      generatedAt: new Date(now()).toISOString(),
+      running: Boolean(activeRun),
+      active: activeRun ? { flow: activeRun.flow, started: activeRun.started } : null,
+      runs: listRuns(effectiveRunsDir()),
+    };
+  }
+
+  function startRun(flow) {
+    if (!isSafeFlowName(flow)) {
+      const err = new Error('invalid flow name (expected lowercase letters, digits, hyphens)');
+      err.status = 400;
+      throw err;
+    }
+    if (activeRun) {
+      const err = new Error(`a run is already in progress (${activeRun.flow})`);
+      err.status = 409;
+      throw err;
+    }
+    const runnerPath = path.join(rootDir, 'flow', 'run_flow.py');
+    if (!fs.existsSync(runnerPath)) {
+      const err = new Error('flow/run_flow.py is not installed yet');
+      err.status = 409;
+      throw err;
+    }
+    const args = ['-3', 'flow/run_flow.py', `flow/flows/${flow}.json`, '--serials', 'all'];
+    const child = spawn('py', args, { cwd: rootDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const entry = { flow, started: new Date(now()).toISOString(), child };
+    activeRun = entry;
+    const clear = () => { if (activeRun === entry) activeRun = null; };
+    if (child && typeof child.on === 'function') {
+      child.on('exit', clear);
+      child.on('close', clear);
+      child.on('error', clear);
+    }
+    return { ok: true, flow, started: entry.started, argv: ['py', ...args] };
+  }
+
   function sendJson(res, status, body) {
     const text = JSON.stringify(body);
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -234,6 +279,54 @@ export function createWall({
     try {
       if (req.method === 'GET' && p === '/api/devices') return sendJson(res, 200, await getDevices());
       if (req.method === 'GET' && p === '/api/activity') return sendJson(res, 200, await getActivity());
+      if (p === '/api/runs') {
+        if (req.method === 'GET') return sendJson(res, 200, getRuns());
+        return sendJson(res, 405, { error: 'method not allowed' });
+      }
+      if (p === '/api/runs/start') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+        const body = await readBody(req);
+        try {
+          return sendJson(res, 202, startRun(body.flow));
+        } catch (err) {
+          return sendJson(res, err.status || 500, { error: err.message });
+        }
+      }
+      const runDetail = p.match(/^\/api\/runs\/([^/]+)$/);
+      if (runDetail) {
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+        let runId;
+        try { runId = decodeURIComponent(runDetail[1]); } catch { return sendJson(res, 400, { error: 'bad run id' }); }
+        try {
+          const data = readRun(effectiveRunsDir(), runId);
+          if (!data) return sendJson(res, 404, { error: 'run not found' });
+          return sendJson(res, 200, data);
+        } catch (err) {
+          if (err.code === 'EINVAL') return sendJson(res, 400, { error: 'bad run id' });
+          throw err;
+        }
+      }
+      const runShot = p.match(/^\/runs\/([^/]+)\/([^/]+)\/([^/]+)$/);
+      if (runShot) {
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+        let runId, serial, file;
+        try {
+          runId = decodeURIComponent(runShot[1]);
+          serial = decodeURIComponent(runShot[2]);
+          file = decodeURIComponent(runShot[3]);
+        } catch {
+          return sendJson(res, 400, { error: 'bad path' });
+        }
+        try {
+          const full = resolveRunPng(effectiveRunsDir(), runId, serial, file);
+          if (!full) return sendJson(res, 404, { error: 'not found' });
+          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });
+          return fs.createReadStream(full).pipe(res);
+        } catch (err) {
+          if (err.code === 'EINVAL') return sendJson(res, 400, { error: 'bad path' });
+          throw err;
+        }
+      }
       const m = p.match(/^\/api\/devices\/([^/]+)\/(frame\.png|scrcpy|screenshot)$/);
       if (m) {
         const serial = decodeURIComponent(m[1]);
@@ -272,10 +365,10 @@ export function createWall({
   }
 
   const server = http.createServer((req, res) => { handle(req, res); });
-  return { server, getDevices, getFrame, getActivity, openScrcpy, screenshot };
+  return { server, getDevices, getFrame, getActivity, openScrcpy, screenshot, getRuns, startRun };
 }
 
-export function start({ port = Number(process.env.WALL_PORT) || 4791, ...opts } = {}) {
+export function start({ port = Number(process.env.PORT || process.env.WALL_PORT) || 4791, ...opts } = {}) {
   const wall = createWall(opts);
   wall.server.listen(port, '127.0.0.1', () => {
     console.log(`Katoptron Device Wall on http://127.0.0.1:${port}`);

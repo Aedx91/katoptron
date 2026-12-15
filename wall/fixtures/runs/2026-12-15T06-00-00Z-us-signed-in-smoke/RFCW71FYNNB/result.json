@@ -1,0 +1,57 @@
+{
+  "serial": "RFCW71FYNNB",
+  "model": "SM-A346M",
+  "size": "1080x2340",
+  "flow": "us-signed-in-smoke",
+  "status": "pass",
+  "started": "2026-12-15T06:00:00Z",
+  "ended": "2026-12-15T06:00:04Z",
+  "steps": [
+    {
+      "i": 0,
+      "name": "launch-app",
+      "action": "launch com.aedxstudios.us",
+      "status": "pass",
+      "ms": 1140,
+      "shot": "01-launch-app.png",
+      "error": null
+    },
+    {
+      "i": 1,
+      "name": "open-menu-tab",
+      "action": "tap Menu",
+      "status": "pass",
+      "ms": 420,
+      "shot": "02-open-menu-tab.png",
+      "error": null
+    },
+    {
+      "i": 2,
+      "name": "open-ask-cook",
+      "action": "tap Ask Aedx to cook",
+      "status": "pass",
+      "ms": 510,
+      "shot": "03-open-ask-cook.png",
+      "error": null
+    },
+    {
+      "i": 3,
+      "name": "open-watch-tab",
+      "action": "tap Watch",
+      "status": "pass",
+      "ms": 385,
+      "shot": "04-open-watch-tab.png",
+      "error": null
+    },
+    {
+      "i": 4,
+      "name": "open-score-card",
+      "action": "tap Score Card",
+      "status": "pass",
+      "ms": 460,
+      "shot": "05-open-score-card.png",
+      "error": null
+    }
+  ],
+  "logcat_errors": 0
+}

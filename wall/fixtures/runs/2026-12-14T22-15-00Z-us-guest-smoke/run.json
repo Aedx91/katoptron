@@ -1,0 +1,23 @@
+{
+  "run_id": "2026-12-14T22-15-00Z-us-guest-smoke",
+  "flow": "us-guest-smoke",
+  "started": "2026-12-14T22:15:00Z",
+  "ended": "2026-12-14T22:15:05Z",
+  "status": "pass",
+  "devices": [
+    {
+      "serial": "RFCW71FYNNB",
+      "model": "SM-A346M",
+      "status": "pass",
+      "steps_total": 3,
+      "steps_passed": 3
+    },
+    {
+      "serial": "RF8NA15H1SE",
+      "model": "SM-N985F",
+      "status": "pass",
+      "steps_total": 3,
+      "steps_passed": 3
+    }
+  ]
+}

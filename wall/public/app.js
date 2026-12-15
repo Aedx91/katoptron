@@ -1,20 +1,24 @@
 // Katoptron Device Wall client. No dependencies.
 const $ = (id) => document.getElementById(id);
-const stage = $('stage'), panel = $('panel'), toastEl = $('toast');
+const stage = $('stage'), runsView = $('runsView'), panel = $('panel'), toastEl = $('toast');
 const GAP = 10, UNDER_H = 26, SIDE_W = 200, SIDE_GAP = 10, STRIP_W = 150;
-const POLL_MS = 3000;
+const POLL_MS = 3000, RUN_POLL_MS = 2000;
 
 // ---- persisted UI state ----
 const store = {
   load() { try { return JSON.parse(localStorage.getItem('katoptron.wall') || '{}') || {}; } catch { return {}; } },
   save(s) { try { localStorage.setItem('katoptron.wall', JSON.stringify(s)); } catch { /* storage blocked */ } },
 };
-const ui = { layout: 'grid', panel: true, focus: null, ...store.load() };
-const persist = () => store.save({ layout: ui.layout, panel: ui.panel, focus: ui.focus });
+const urlLayout = new URLSearchParams(location.search).get('layout');
+const ui = { layout: 'grid', panel: true, focus: null, runId: null, ...store.load() };
+if (urlLayout && ['grid', '2x2', 'row', 'focus', 'runs'].includes(urlLayout)) ui.layout = urlLayout;
+const persist = () => store.save({ layout: ui.layout, panel: ui.panel, focus: ui.focus, runId: ui.runId });
 
 // ---- state ----
 let devices = [];
 let activity = { workers: [], devices: {} };
+let runsState = { runs: [], running: false, active: null, selected: null };
+let runPollTimer = null;
 const tiles = new Map(); // serial -> { el, parts, aspect, loop, frames: [], lastId, hasFrame }
 
 // ---- helpers ----
@@ -273,6 +277,7 @@ function gridPlan(list, availW, availH, cols) {
 }
 
 function layout() {
+  if (ui.layout === 'runs') return;
   const list = devices.map((d) => tiles.get(d.serial)).filter(Boolean);
   const cs = getComputedStyle(stage);
   const availW = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -326,12 +331,288 @@ function layout() {
 // ---- toolbar ----
 function syncToolbar() {
   document.querySelectorAll('#layouts button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.layout === ui.layout)));
+  const isRuns = ui.layout === 'runs';
+  stage.hidden = isRuns;
+  runsView.hidden = !isRuns;
   panel.hidden = !ui.panel;
   $('panelToggle').setAttribute('aria-expanded', String(ui.panel));
 }
-document.querySelectorAll('#layouts button').forEach((b) => b.addEventListener('click', () => { ui.layout = b.dataset.layout; persist(); syncToolbar(); layout(); }));
+document.querySelectorAll('#layouts button').forEach((b) => b.addEventListener('click', () => {
+  ui.layout = b.dataset.layout;
+  persist();
+  syncToolbar();
+  if (ui.layout === 'runs') loadRunsList();
+  else layout();
+}));
 $('panelToggle').addEventListener('click', () => { ui.panel = !ui.panel; persist(); syncToolbar(); layout(); });
 window.addEventListener('resize', layout);
+
+// ---- Runs view ----
+function statusClass(status) {
+  if (status === 'pass') return 'st-pass';
+  if (status === 'fail') return 'st-fail';
+  if (status === 'running') return 'st-running';
+  return 'st-skip';
+}
+function statusLabel(status) {
+  if (status === 'pass') return 'PASS';
+  if (status === 'fail') return 'FAIL';
+  if (status === 'skip') return 'SKIP';
+  if (status === 'running') return 'RUNNING';
+  return String(status || 'UNKNOWN').toUpperCase();
+}
+function fmtTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+function fmtDuration(startIso, endIso) {
+  if (!startIso || !endIso) return '';
+  const ms = Date.parse(endIso) - Date.parse(startIso);
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+function shortPhoneName(d) {
+  const known = devices.find((x) => x.serial === d.serial);
+  if (known && known.label) return known.label;
+  return d.model || d.serial;
+}
+
+const shotDialog = $('shotDialog');
+function openShot(src, title) {
+  $('shotTitle').textContent = title;
+  $('shotImg').src = src;
+  $('shotImg').alt = title;
+  if (typeof shotDialog.showModal === 'function') shotDialog.showModal();
+  else shotDialog.setAttribute('open', '');
+}
+$('shotClose').addEventListener('click', () => shotDialog.close());
+shotDialog.addEventListener('click', (e) => { if (e.target === shotDialog) shotDialog.close(); });
+
+function renderRunsList() {
+  const list = $('runsList');
+  list.replaceChildren();
+  const btn = $('runSmokeBtn');
+  btn.disabled = runsState.running;
+  btn.textContent = runsState.running ? 'Running...' : 'Run smoke flow';
+
+  if (!runsState.runs.length) {
+    list.append(el('li', 'runs-empty', 'No runs recorded yet.'));
+    return;
+  }
+  for (const r of runsState.runs) {
+    const li = el('li');
+    const item = el('button', 'run-item');
+    item.type = 'button';
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', String(r.run_id === ui.runId));
+    item.addEventListener('click', () => {
+      ui.runId = r.run_id;
+      persist();
+      renderRunsList();
+      loadRunDetail(r.run_id);
+    });
+
+    const top = el('div', 'run-item-top');
+    top.append(
+      el('span', 'run-item-flow', r.flow || r.run_id),
+      el('span', statusClass(r.status), statusLabel(r.status)),
+    );
+    const time = el('div', 'run-item-time', `${fmtTime(r.started)}${r.started ? ` (${ago(r.started)})` : ''}`);
+    const phones = el('div', 'run-item-phones');
+    for (const d of (r.devices || [])) {
+      const span = el('span', 'run-item-phone');
+      span.append(
+        `${shortPhoneName(d)} `,
+        el('span', statusClass(d.status), statusLabel(d.status)),
+        ` ${d.steps_passed ?? 0}/${d.steps_total ?? 0}`,
+      );
+      phones.append(span);
+    }
+    item.append(top, time, phones);
+    li.append(item);
+    list.append(li);
+  }
+}
+
+function renderRunDetail(run) {
+  const head = $('runHeader');
+  const grid = $('runDevices');
+  head.replaceChildren();
+  grid.replaceChildren();
+
+  if (!run) {
+    head.append(el('h2', '', 'No run selected'));
+    grid.append(el('div', 'runs-empty', 'Select a run on the left or start a smoke flow.'));
+    return;
+  }
+
+  head.append(
+    el('h2', '', run.flow || run.run_id),
+    el('span', statusClass(run.status), statusLabel(run.status)),
+    el('span', 'run-header-meta', fmtTime(run.started)),
+  );
+  const dur = fmtDuration(run.started, run.ended);
+  if (dur) head.append(el('span', 'run-header-meta', dur));
+  head.append(el('span', 'run-header-meta', `${(run.devices || []).length} device${(run.devices || []).length === 1 ? '' : 's'}`));
+
+  if (!run.devices || !run.devices.length) {
+    grid.append(el('div', 'runs-empty', 'No device results recorded for this run yet.'));
+    return;
+  }
+
+  for (const d of run.devices) {
+    const col = el('section', 'run-phone');
+    const pHead = el('div', 'run-phone-head');
+    const titleRow = el('div', 'run-phone-title');
+    const h3 = el('h3');
+    h3.append(d.model || d.serial, ' ', el('span', 'run-serial', d.serial));
+    titleRow.append(h3, el('span', statusClass(d.status), statusLabel(d.status)));
+    const meta = el('div', 'run-phone-meta');
+    meta.append(el('span', '', `${d.steps_passed ?? 0}/${d.steps_total ?? 0} passed`));
+    if (d.size) meta.append(el('span', '', d.size));
+    if (d.logcat_errors > 0) {
+      meta.append(el('span', 'st-fail', `${d.logcat_errors} logcat error${d.logcat_errors === 1 ? '' : 's'}`));
+    }
+    pHead.append(titleRow, meta);
+    col.append(pHead);
+
+    const steps = Array.isArray(d.steps) ? d.steps : [];
+    const firstFail = steps.find((s) => s.status === 'fail');
+    if (firstFail) {
+      const banner = el('div', 'run-fail-banner');
+      const idx = (typeof firstFail.i === 'number' ? firstFail.i : steps.indexOf(firstFail)) + 1;
+      banner.append(
+        el('div', 'run-fail-title', `First failure: step ${idx} (${firstFail.name})`),
+        el('p', 'run-fail-err', firstFail.error || 'Step failed without error message'),
+      );
+      col.append(banner);
+    }
+
+    const wrap = el('div', 'run-steps-wrap');
+    if (!steps.length) {
+      wrap.append(el('div', 'runs-empty', 'Waiting for step results...'));
+    } else {
+      const table = el('table', 'run-steps');
+      const thead = el('thead');
+      const hr = el('tr');
+      for (const label of ['#', 'Step', 'Status', 'Time', 'Shot']) hr.append(el('th', '', label));
+      thead.append(hr);
+      const tbody = el('tbody');
+      steps.forEach((s, idx) => {
+        const tr = el('tr', s.status === 'fail' ? 'is-fail' : '');
+        const stepNum = (typeof s.i === 'number' ? s.i : idx) + 1;
+        tr.append(el('td', 'run-step-idx', String(stepNum)));
+
+        const nameTd = el('td');
+        nameTd.append(el('span', 'run-step-name', s.name));
+        if (s.action) nameTd.append(el('span', 'run-step-action', s.action));
+        if (s.error) nameTd.append(el('span', 'run-step-err', s.error));
+        tr.append(nameTd);
+
+        tr.append(el('td', statusClass(s.status), statusLabel(s.status)));
+        tr.append(el('td', 'run-step-ms', s.ms != null ? `${s.ms} ms` : '—'));
+
+        const shotTd = el('td', 'run-step-shot');
+        if (s.shot) {
+          const src = `/runs/${encodeURIComponent(run.run_id)}/${encodeURIComponent(d.serial)}/${encodeURIComponent(s.shot)}`;
+          const btn = el('button', 'shot-thumb-btn');
+          btn.type = 'button';
+          btn.title = `Open full screenshot: ${s.name}`;
+          const img = el('img');
+          img.src = src;
+          img.alt = `${d.model || d.serial} step ${stepNum}: ${s.name}`;
+          img.loading = 'lazy';
+          btn.append(img);
+          btn.addEventListener('click', () => openShot(src, `${d.model || d.serial} (${d.serial}) — step ${stepNum}: ${s.name}`));
+          shotTd.append(btn);
+        } else {
+          shotTd.append(el('span', 'muted', '—'));
+        }
+        tr.append(shotTd);
+        tbody.append(tr);
+      });
+      table.append(thead, tbody);
+      wrap.append(table);
+    }
+    col.append(wrap);
+    grid.append(col);
+  }
+}
+
+function scheduleRunPoll() {
+  clearTimeout(runPollTimer);
+  const needsPoll = runsState.running || (runsState.selected && runsState.selected.status === 'running');
+  if (!needsPoll || ui.layout !== 'runs') return;
+  runPollTimer = setTimeout(async () => {
+    if (document.hidden || ui.layout !== 'runs') { scheduleRunPoll(); return; }
+    await loadRunsList({ keepDetail: true });
+    if (ui.runId) await loadRunDetail(ui.runId);
+    scheduleRunPoll();
+  }, RUN_POLL_MS);
+}
+
+async function loadRunDetail(runId) {
+  if (!runId) { runsState.selected = null; renderRunDetail(null); return; }
+  try {
+    const r = await fetch(`/api/runs/${encodeURIComponent(runId)}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    runsState.selected = await r.json();
+    renderRunDetail(runsState.selected);
+    scheduleRunPoll();
+  } catch (err) {
+    runsState.selected = null;
+    $('runHeader').replaceChildren(el('h2', '', 'Unable to load run'));
+    $('runDevices').replaceChildren(el('div', 'runs-empty', err.message));
+  }
+}
+
+async function loadRunsList({ keepDetail = false } = {}) {
+  try {
+    const r = await fetch('/api/runs', { cache: 'no-store' });
+    const j = await r.json();
+    runsState.runs = j.runs || [];
+    runsState.running = Boolean(j.running);
+    runsState.active = j.active || null;
+    if (!ui.runId || !runsState.runs.some((x) => x.run_id === ui.runId)) {
+      ui.runId = runsState.runs[0] ? runsState.runs[0].run_id : null;
+    }
+    renderRunsList();
+    if (!keepDetail) await loadRunDetail(ui.runId);
+    scheduleRunPoll();
+  } catch (err) {
+    $('runsList').replaceChildren(el('li', 'runs-empty', `Failed to load runs: ${err.message}`));
+  }
+}
+
+$('runSmokeBtn').addEventListener('click', async () => {
+  const note = $('runStartStatus');
+  const btn = $('runSmokeBtn');
+  btn.disabled = true;
+  note.hidden = false;
+  note.className = 'runs-status-note';
+  note.textContent = 'Starting us-signed-in-smoke...';
+  try {
+    const r = await fetch('/api/runs/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ flow: 'us-signed-in-smoke' }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    runsState.running = true;
+    note.textContent = `Running ${j.flow} across all devices...`;
+    toast(`Started ${j.flow}`);
+    await loadRunsList();
+    scheduleRunPoll();
+  } catch (err) {
+    note.className = 'runs-status-note bad';
+    note.textContent = err.message;
+    toast(`Start run failed: ${err.message}`, true);
+    btn.disabled = runsState.running;
+  }
+});
 
 // ---- polling ----
 function showEmpty(adb) {
@@ -378,4 +659,5 @@ async function pollActivity() {
 
 syncToolbar();
 pollDevices(); pollActivity();
+if (ui.layout === 'runs') loadRunsList();
 setInterval(() => { if (!document.hidden) { pollDevices(); pollActivity(); } }, POLL_MS);
