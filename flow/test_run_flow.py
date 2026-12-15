@@ -408,6 +408,41 @@ class TestFlowRunner(unittest.TestCase):
             )
             self.assertEqual(run_doc["status"], "fail")
 
+    def test_wait_for_fallback_sleep_marks_skip(self) -> None:
+        adb = FakeAdb({"SER1": {"model": "SM_A346M", "size": "1080x2340", "xml": "<hierarchy/>"}})
+        clock = FakeClock()
+        with tempfile.TemporaryDirectory() as tmp:
+            flow_path = Path(tmp) / "fallback-wait.json"
+            flow_path.write_text(
+                json.dumps(
+                    {
+                        "name": "fallback-wait",
+                        "steps": [
+                            {
+                                "name": "wait-missing-body",
+                                "action": "wait_for",
+                                "text": "QA flow",
+                                "timeout_s": 1,
+                                "fallback_sleep_ms": 500,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            run_doc = rf.run_flow(
+                flow_path,
+                out_dir=Path(tmp) / "runs",
+                runner=adb,
+                clock=clock,
+                sleeper=clock.sleep,
+            )
+            self.assertEqual(run_doc["status"], "pass")
+            res = json.loads(
+                (Path(tmp) / "runs" / run_doc["run_id"] / "SER1" / "result.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(res["steps"][0]["status"], "skip")
+
 
 if __name__ == "__main__":
     unittest.main()

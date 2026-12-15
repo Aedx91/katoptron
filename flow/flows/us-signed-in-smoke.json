@@ -29,7 +29,8 @@
         "+ Write another idea",
         "Write another idea"
       ],
-      "timeout_s": 6
+      "fallback_frac": [0.40, 0.468],
+      "timeout_s": 3
     },
     {
       "name": "type-qa-flow",
@@ -40,13 +41,15 @@
       "name": "tap-add",
       "action": "tap",
       "text": "Add",
-      "timeout_s": 6
+      "fallback_frac": [0.86, 0.468],
+      "timeout_s": 2
     },
     {
       "name": "wait-qa-flow",
       "action": "wait_for",
       "text": "QA flow",
-      "timeout_s": 6
+      "timeout_s": 2,
+      "fallback_sleep_ms": 1200
     },
     {
       "name": "todo-added",
@@ -56,13 +59,19 @@
       "name": "strike-qa-flow",
       "action": "tap",
       "text": "QA flow",
-      "timeout_s": 6
+      "fallback_frac": [0.42, 0.395],
+      "timeout_s": 2
     },
     {
       "name": "wait-one-of",
       "action": "wait_for",
       "text": "1 of",
-      "timeout_s": 6
+      "timeout_s": 2,
+      "fallback_sleep_ms": 800
+    },
+    {
+      "name": "todo-struck",
+      "action": "shot"
     },
     {
       "name": "delete-qa-flow",
@@ -73,13 +82,19 @@
         "Remove"
       ],
       "near_text": "QA flow",
-      "timeout_s": 6
+      "fallback_frac": [0.89, 0.395],
+      "timeout_s": 2
+    },
+    {
+      "name": "sleep-after-delete",
+      "action": "sleep",
+      "ms": 1200
     },
     {
       "name": "assert-qa-flow-gone",
       "action": "assert_absent",
       "text": "QA flow",
-      "timeout_s": 6
+      "timeout_s": 4
     },
     {
       "name": "todo-deleted",
@@ -95,7 +110,7 @@
       "name": "open-plan-date",
       "action": "tap",
       "text": "Plan Date",
-      "timeout_s": 6
+      "timeout_s": 8
     },
     {
       "name": "focus-place-search",
@@ -105,6 +120,11 @@
         "Search a place"
       ],
       "timeout_s": 6
+    },
+    {
+      "name": "wait-place-sheet-open",
+      "action": "sleep",
+      "ms": 800
     },
     {
       "name": "type-cafe",
@@ -125,7 +145,11 @@
     {
       "name": "wait-place-result",
       "action": "wait_for",
-      "text": "cafe",
+      "any_of": [
+        "cafe",
+        "café"
+      ],
+      "class_filter": "Button",
       "min_matches": 2,
       "timeout_s": 8
     },

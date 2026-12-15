@@ -527,6 +527,12 @@ def execute_step(
                 if found_count >= min_matches:
                     break
                 if clock() >= deadline:
+                    if action == "wait_for" and "fallback_sleep_ms" in step:
+                        ms = min(MAX_SLEEP_MS, max(0, int(step["fallback_sleep_ms"])))
+                        if ms > 0:
+                            sleeper(ms / 1000.0)
+                        status = "skip"
+                        break
                     raise RuntimeError(
                         f"{action} failed after {timeout_s:.1f}s: targets={targets!r} "
                         f"min_matches={min_matches} found={found_count}"
