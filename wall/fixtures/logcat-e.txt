@@ -1,0 +1,13 @@
+--------- beginning of main
+12-09 19:20:01.100  1111  1122 E AndroidRuntime: FATAL EXCEPTION: main
+12-09 19:20:02.200  1111  1122 W SomeTag  : just a warning
+12-09 19:20:03.300  2222  2233 E chatty   : uid=10123 identical 3 lines
+12-09 19:20:04.400  3333  3344 I flutter  : benign info line
+12-09 19:20:05.500  3333  3344 I flutter  : A RenderFlex overflowed by 12 pixels on the right.
+12-09 19:20:06.600  3333  3344 E flutter  : Unhandled Exception: Bad state: no element
+this line is garbage and must be skipped
+12-09 19:20:07.700  4444  4455 E libc     : Fatal signal 11 (SIGSEGV)
+12-09 19:20:08.800  4444  4455 F DEBUG    : *** *** ***
+12-09 19:20:09.900  5555  5566 E tag1     : e1
+12-09 19:20:10.100  5555  5566 E tag2     : e2
+12-09 19:20:11.200  5555  5566 E tag3     : e3

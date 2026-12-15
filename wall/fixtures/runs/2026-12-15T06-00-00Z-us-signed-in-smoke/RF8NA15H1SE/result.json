@@ -1,0 +1,57 @@
+{
+  "serial": "RF8NA15H1SE",
+  "model": "SM-N985F",
+  "size": "1080x2400",
+  "flow": "us-signed-in-smoke",
+  "status": "fail",
+  "started": "2026-12-15T06:00:00Z",
+  "ended": "2026-12-15T06:00:14Z",
+  "steps": [
+    {
+      "i": 0,
+      "name": "launch-app",
+      "action": "launch com.aedxstudios.us",
+      "status": "pass",
+      "ms": 1320,
+      "shot": "01-launch-app.png",
+      "error": null
+    },
+    {
+      "i": 1,
+      "name": "open-menu-tab",
+      "action": "tap Menu",
+      "status": "pass",
+      "ms": 480,
+      "shot": "02-open-menu-tab.png",
+      "error": null
+    },
+    {
+      "i": 2,
+      "name": "open-ask-cook",
+      "action": "tap Ask Aedx to cook",
+      "status": "fail",
+      "ms": 8012,
+      "shot": "03-open-ask-cook.png",
+      "error": "Timeout waiting for element \"Ask Aedx to cook\" after 8000ms"
+    },
+    {
+      "i": 3,
+      "name": "open-watch-tab",
+      "action": "tap Watch",
+      "status": "skip",
+      "ms": 0,
+      "shot": null,
+      "error": null
+    },
+    {
+      "i": 4,
+      "name": "open-score-card",
+      "action": "tap Score Card",
+      "status": "skip",
+      "ms": 0,
+      "shot": null,
+      "error": null
+    }
+  ],
+  "logcat_errors": 2
+}

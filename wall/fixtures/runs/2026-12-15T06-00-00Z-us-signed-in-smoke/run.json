@@ -1,0 +1,23 @@
+{
+  "run_id": "2026-12-15T06-00-00Z-us-signed-in-smoke",
+  "flow": "us-signed-in-smoke",
+  "started": "2026-12-15T06:00:00Z",
+  "ended": "2026-12-15T06:00:14Z",
+  "status": "fail",
+  "devices": [
+    {
+      "serial": "RFCW71FYNNB",
+      "model": "SM-A346M",
+      "status": "pass",
+      "steps_total": 5,
+      "steps_passed": 5
+    },
+    {
+      "serial": "RF8NA15H1SE",
+      "model": "SM-N985F",
+      "status": "fail",
+      "steps_total": 5,
+      "steps_passed": 2
+    }
+  ]
+}

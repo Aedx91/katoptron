@@ -1,0 +1,39 @@
+{
+  "serial": "RF8NA15H1SE",
+  "model": "SM-N985F",
+  "size": "1080x2400",
+  "flow": "us-guest-smoke",
+  "status": "pass",
+  "started": "2026-12-14T22:15:00Z",
+  "ended": "2026-12-14T22:15:05Z",
+  "steps": [
+    {
+      "i": 0,
+      "name": "launch-guest",
+      "action": "launch com.aedxstudios.us",
+      "status": "pass",
+      "ms": 1090,
+      "shot": "01-launch-guest.png",
+      "error": null
+    },
+    {
+      "i": 1,
+      "name": "open-calendar",
+      "action": "tap Calendar",
+      "status": "pass",
+      "ms": 390,
+      "shot": "02-open-calendar.png",
+      "error": null
+    },
+    {
+      "i": 2,
+      "name": "open-todo",
+      "action": "tap To-Do",
+      "status": "pass",
+      "ms": 340,
+      "shot": "03-open-todo.png",
+      "error": null
+    }
+  ],
+  "logcat_errors": 0
+}

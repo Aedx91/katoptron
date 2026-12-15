@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Katoptron Device Wall</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <h1 class="brand">Katoptron <span>Device Wall</span></h1>
+  <p class="summary" id="summary" aria-live="polite">Looking for devices</p>
+  <div class="spacer"></div>
+  <div class="seg" role="group" aria-label="Layout" id="layouts">
+    <button type="button" data-layout="grid">Grid</button>
+    <button type="button" data-layout="2x2">2x2</button>
+    <button type="button" data-layout="row">Row</button>
+    <button type="button" data-layout="focus">Focus</button>
+    <button type="button" data-layout="runs">Runs</button>
+  </div>
+  <label class="check" title="Off: scrcpy windows open view-only (--no-control)"><input type="checkbox" id="control"> scrcpy control</label>
+  <button type="button" class="ghost" id="panelToggle" aria-expanded="true" aria-controls="panel">Activity</button>
+</header>
+<div class="shell">
+  <main id="stage" class="stage" aria-label="Devices"></main>
+  <section id="runsView" class="runs-view" aria-label="Scripted QA runs" hidden>
+    <div class="runs-list-col">
+      <div class="runs-list-head">
+        <h2>Runs</h2>
+        <button type="button" class="btn runs-start-btn" id="runSmokeBtn">Run smoke flow</button>
+      </div>
+      <div id="runStartStatus" class="runs-status-note" role="status" aria-live="polite" hidden></div>
+      <ul id="runsList" class="runs-list" role="listbox" aria-label="Saved runs"></ul>
+    </div>
+    <div class="runs-detail-col" aria-label="Selected run details">
+      <div id="runHeader" class="run-header"></div>
+      <div id="runDevices" class="run-devices"></div>
+    </div>
+  </section>
+  <aside id="panel" class="panel" aria-label="Automation activity">
+    <div class="panel-head"><h2>Activity</h2><span id="actAge" class="muted"></span></div>
+    <div id="actNote" class="note" hidden></div>
+    <ul id="workers" class="workers"></ul>
+  </aside>
+</div>
+<dialog id="shotDialog" class="shot-dialog" aria-labelledby="shotTitle">
+  <div class="shot-dialog-head">
+    <span id="shotTitle" class="shot-dialog-title"></span>
+    <button type="button" class="ghost" id="shotClose">Close</button>
+  </div>
+  <div class="shot-dialog-body">
+    <img id="shotImg" alt="">
+  </div>
+</dialog>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
