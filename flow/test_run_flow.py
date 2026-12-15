@@ -444,5 +444,22 @@ class TestFlowRunner(unittest.TestCase):
             self.assertEqual(res["steps"][0]["status"], "skip")
 
 
+class TestUsSignedInSmokeFlow(unittest.TestCase):
+    def test_focus_add_idea_has_no_blind_calendar_fallback(self) -> None:
+        flow_path = Path(__file__).parent / "flows" / "us-signed-in-smoke.json"
+        flow = json.loads(flow_path.read_text(encoding="utf-8"))
+        steps = flow["steps"]
+        by_name = {step["name"]: step for step in steps}
+
+        focus = by_name["focus-add-idea"]
+        self.assertEqual(focus["any_of"][0], "New to-do")
+        self.assertNotIn("fallback_frac", focus)
+        self.assertEqual(focus["timeout_s"], 6)
+
+        names = [step["name"] for step in steps]
+        self.assertLess(names.index("open-todo"), names.index("focus-add-idea"))
+        self.assertLess(names.index("todo-deleted"), names.index("open-calendar"))
+
+
 if __name__ == "__main__":
     unittest.main()

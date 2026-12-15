@@ -30,8 +30,7 @@
         "+ Write another idea",
         "Write another idea"
       ],
-      "fallback_frac": [0.40, 0.468],
-      "timeout_s": 3
+      "timeout_s": 6
     },
     {
       "name": "type-qa-flow",
