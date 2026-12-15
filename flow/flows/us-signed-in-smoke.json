@@ -25,6 +25,7 @@
       "name": "focus-add-idea",
       "action": "tap",
       "any_of": [
+        "New to-do",
         "+ Write another idea...",
         "+ Write another idea",
         "Write another idea"
