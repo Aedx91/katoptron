@@ -1,0 +1,168 @@
+{
+  "name": "us-signed-in-smoke",
+  "package": "com.aedxstudios.us",
+  "deny": [
+    "Continue with Google",
+    "Poke",
+    "Save Date",
+    "Save changes",
+    "Settings"
+  ],
+  "steps": [
+    {
+      "name": "launch-us",
+      "action": "launch",
+      "package": "com.aedxstudios.us",
+      "cold": true
+    },
+    {
+      "name": "open-todo",
+      "action": "tap",
+      "text": "Our To-Do",
+      "timeout_s": 10
+    },
+    {
+      "name": "focus-add-idea",
+      "action": "tap",
+      "any_of": [
+        "+ Write another idea...",
+        "+ Write another idea",
+        "Write another idea"
+      ],
+      "timeout_s": 6
+    },
+    {
+      "name": "type-qa-flow",
+      "action": "type",
+      "text": "QA flow"
+    },
+    {
+      "name": "tap-add",
+      "action": "tap",
+      "text": "Add",
+      "timeout_s": 6
+    },
+    {
+      "name": "wait-qa-flow",
+      "action": "wait_for",
+      "text": "QA flow",
+      "timeout_s": 6
+    },
+    {
+      "name": "todo-added",
+      "action": "shot"
+    },
+    {
+      "name": "strike-qa-flow",
+      "action": "tap",
+      "text": "QA flow",
+      "timeout_s": 6
+    },
+    {
+      "name": "wait-one-of",
+      "action": "wait_for",
+      "text": "1 of",
+      "timeout_s": 6
+    },
+    {
+      "name": "delete-qa-flow",
+      "action": "tap",
+      "any_of": [
+        "Remove note",
+        "Delete",
+        "Remove"
+      ],
+      "near_text": "QA flow",
+      "timeout_s": 6
+    },
+    {
+      "name": "assert-qa-flow-gone",
+      "action": "assert_absent",
+      "text": "QA flow",
+      "timeout_s": 6
+    },
+    {
+      "name": "todo-deleted",
+      "action": "shot"
+    },
+    {
+      "name": "open-calendar",
+      "action": "tap",
+      "text": "Calendar",
+      "timeout_s": 6
+    },
+    {
+      "name": "open-plan-date",
+      "action": "tap",
+      "text": "Plan Date",
+      "timeout_s": 6
+    },
+    {
+      "name": "focus-place-search",
+      "action": "tap",
+      "any_of": [
+        "Search a place or type your own",
+        "Search a place"
+      ],
+      "timeout_s": 6
+    },
+    {
+      "name": "type-cafe",
+      "action": "type",
+      "text": "cafe"
+    },
+    {
+      "name": "allow-location-once",
+      "action": "tap_if_present",
+      "any_of": [
+        "Only this time",
+        "Solo esta vez",
+        "While using the app",
+        "Mientras la app está en uso"
+      ],
+      "timeout_s": 3
+    },
+    {
+      "name": "wait-place-result",
+      "action": "wait_for",
+      "text": "cafe",
+      "min_matches": 2,
+      "timeout_s": 8
+    },
+    {
+      "name": "place-search",
+      "action": "shot"
+    },
+    {
+      "name": "close-plan-date-sheet",
+      "action": "key",
+      "keycode": "KEYCODE_BACK",
+      "until_present": "Plan Date",
+      "max_presses": 4
+    }
+  ],
+  "cleanup": [
+    {
+      "name": "cleanup-open-todo",
+      "action": "tap_if_present",
+      "text": "Our To-Do",
+      "timeout_s": 2
+    },
+    {
+      "name": "cleanup-delete-qa-flow",
+      "action": "tap_if_present",
+      "any_of": [
+        "Remove note",
+        "Delete",
+        "Remove"
+      ],
+      "near_text": "QA flow",
+      "timeout_s": 2
+    },
+    {
+      "name": "cleanup-home",
+      "action": "key",
+      "keycode": "KEYCODE_HOME"
+    }
+  ]
+}
